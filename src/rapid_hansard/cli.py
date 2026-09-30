@@ -32,8 +32,8 @@ def cli(debug):
 
 
 @cli.group(epilog=("Examples:\n\n\b\n"
-                   "  rapid-hansard fetch transcripts transcript_files.db\n\n\b\n"
-                   "  rapid-hansard fetch parliament_data\n"))
+                   "  rapid_hansard fetch transcripts transcript_files.db\n\n\b\n"
+                   "  rapid_hansard fetch parliament_data\n"))
 def fetch():
     """
     Commands to download data from the Australian Parliament House website. Data is stored in local database files,
