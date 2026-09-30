@@ -34,6 +34,7 @@ class SittingTranscript:
     speakers: Collection[Any] | None = None
     markup_type: str | None = None
     id: str | None = None
+    original_last_modified: str | None = None
 
     def __post_init__(self):
         if self.id is None:

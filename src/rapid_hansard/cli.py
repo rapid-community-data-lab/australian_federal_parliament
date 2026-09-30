@@ -7,6 +7,9 @@ from rapid_hansard.__init__ import __version__
 from rapid_hansard.sources.parlinfo import run_transcript_download, initialise_db, process_transcripts
 from rapid_hansard.sources.parliamentary_handbook import fetch_all as ph_fetch_all
 from rapid_hansard.exports.tabular import export_parquet
+from rapid_hansard.exports.original_files import export_transcripts
+
+import datetime as dt
 
 
 logger = logging.getLogger(__name__)
@@ -137,6 +140,35 @@ def parquet(parsed_db: str, output_folder: str):
 
     """
     export_parquet(parsed_db, output_folder)
+
+
+@export.command()
+@click.argument('transcript_db', type=click.Path(exists=True), default="transcripts.db")
+@click.argument('output_folder', type=click.Path(file_okay=False, dir_okay=True, writable=True, exists=False),
+                default=Path("exports")/"transcripts")
+@click.option("--after", type=click.DateTime(formats=('%Y-%m-%d',)),
+              help="Only export transcripts on or after this date (e.g. '1990-01-01')")
+@click.option("--before", type=click.DateTime(formats=('%Y-%m-%d',)),
+              help="Only export transcripts before this date (e.g. '2000-01-01')")
+def transcripts(transcript_db, output_folder, after, before):
+    """
+    Exports the raw transcript files (the XML and SGML files fetched from ParlInfo) as a structured dataset.
+
+    Exported file structure (in `output_folder`):\n
+        Dataset metadata: metadata.json\n
+        List of transcripts: transcript_list.csv\n
+        Folder: [year] (e.g. 1998)\n
+            Folder: [date] (e.g. 1998-05-09)\n
+                Transcript file(s): [date]_[chamber]_transcript.[xml|sgml]\n
+                Metadata file: [date]_[chamber]_metadata.json
+    """
+    if before:
+        before = dt.datetime.fromisoformat(str(before)).date()
+
+    if after:
+        after = dt.datetime.fromisoformat(str(after)).date()
+
+    export_transcripts(transcript_db, Path(output_folder), start_date=after, end_date=before)
 
 
 @cli.command()
