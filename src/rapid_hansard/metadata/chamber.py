@@ -44,6 +44,13 @@ class Chamber:
     def name_map(self):
         return {v: self for v in self.name_variants}
 
+    def name_without_spaces(self, sep: str = "_"):
+        """
+        Returns a version of the chamber name with underscores (_) instead of spaces ( ). Useful for
+        generating filenames. Set the `sep` parameter if a character other than underscore is desired.
+        """
+        return self.name.replace(" ", "_")
+
 
 SENATE = Chamber("Senate", {"SEN"})
 

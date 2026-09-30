@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, InitVar, field
 from typing import Collection, Any
 import datetime as dt
 from rapid_hansard.metadata.chamber import Chamber
@@ -9,8 +9,8 @@ default_method = (
     "The original transcript from ParlInfo (https://parlinfo.aph.gov.au) was downloaded and processed with "
     "the rapid_hansard (https://github.com/rapid-community-data-lab/australian_federal_parliament) utility "
     f"version {__version__} by RAPID-CDL (https://rapid-cdl.edu.au). "
-    f"This dataset was produced on {dt.date.today()}. See the individual sessions for details of from where and when "
-    "each original file was downloaded."
+    f"This dataset was produced on {dt.date.today()}. See the individual sitting transcripts for details of from where "
+    "and when each original file was downloaded."
 )
 
 
@@ -20,21 +20,31 @@ class License:
     url: str | None = None
 
 
+def generate_transcript_id(date: dt.date, chamber: Chamber) -> str:
+    return f"{date.isoformat()}_{chamber.name_without_spaces(sep="-")}_transcript"
+
+
 @dataclass
-class Session:
-    id: str
+class SittingTranscript:
     parliament: str
     chamber: Chamber
+    date: dt.date
     original_source: str
     original_retrieved_at: str
-    speakers: Collection[Any] | None
+    speakers: Collection[Any] | None = None
+    markup_type: str | None = None
+    id: str | None = None
+
+    def __post_init__(self):
+        if self.id is None:
+            self.id = generate_transcript_id(self.date, self.chamber)
 
 
 @dataclass
-class SessionDataset:
+class TranscriptDataset:
     title: str
     version: str
-    sessions: Collection[Session]
+    sessions: Collection[SittingTranscript]
     license: License
     uri: str|None = None
     processing_method: str = default_method
