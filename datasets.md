@@ -45,7 +45,7 @@ rapid_hansard fetch parliament-data rapid_hansard.db
 
 ### Analytical dataset
 
-Zenodo record: https://zenodo.org/records/22868754
+Zenodo record: https://doi.org/10.5281/zenodo.22868753
 
 The analytical dataset is an export of the parsed transcript data plus Parliamentary Handbook data in the
 [Parquet](https://parquet.apache.org/) format, for using in computational workflows or importing into computational 
@@ -64,7 +64,7 @@ rapid_hansard export parquet rapid_hansard.db export_parquet/
 
 ### Transcript dataset
 
-Zenodo record: TBA
+Zenodo record: 10.5281/zenodo.23072117
 
 The full transcript dataset is the original sitting day transcripts bundled together with metadata and speaker lists.
 
