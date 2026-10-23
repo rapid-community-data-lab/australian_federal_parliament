@@ -29,6 +29,7 @@ class SittingTranscript:
     parliament: str
     chamber: Chamber
     date: dt.date
+    parliament_house_id: str
     original_source: str
     original_retrieved_at: str
     speakers: Collection[Any] | None = None

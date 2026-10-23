@@ -51,7 +51,7 @@ from selenium.webdriver.common.by import By
 from rapid_hansard.sources.parlinfo.html import get_metadata_from_html
 
 from rapid_hansard import __version__ as rapid_hansard_version
-transcript_db_schema_version = "2026-06-12"
+transcript_db_schema_version = "2026-10-23"
 
 
 logger = logging.getLogger(__name__)
@@ -100,7 +100,8 @@ def initialise_db(db: sqlite3.Connection, full_refresh_sitemap=False):
                          transcript_markup
                          text,
                          sitting_date text,
-                         sitting_room text
+                         sitting_room text,
+                         ph_id text
                      );
 
                      CREATE table if not exists rapid_meta
@@ -174,7 +175,11 @@ def init_and_refresh_sitemap(driver, db):
     # trying to do it directly....
     driver.get(sitemap_entry_url)
 
-    tree = ET.fromstring(driver.page_source)
+    try:
+        tree = ET.fromstring(driver.page_source)
+    except ET.ParseError as e:
+        logger.exception(f"Error in parsing main site map {sitemap_entry_url}")
+        raise
 
     # Sitemaps that exist
     sitemaps = [
@@ -523,7 +528,7 @@ def store_html_metadata(db: sqlite3.Connection):
         from hansard_transcript
         where transcript_markup is not null
           and transcript_markup_type = 'xml'
-          and sitting_date is null;
+
         """)
 
     n = 0
@@ -532,12 +537,13 @@ def store_html_metadata(db: sqlite3.Connection):
     for transcript in cursor:
         metadata = get_metadata_from_html(transcript[0], transcript[3])
 
-        key_metadata = (metadata['sitting_date'], metadata['sitting_room'], transcript[0])
+        key_metadata = (metadata['sitting_date'], metadata['sitting_room'], metadata['System Id'], transcript[0])
 
         db.execute("""
                      update hansard_transcript
                      set sitting_date = ?,
-                         sitting_room = ?
+                         sitting_room = ?,
+                         ph_id = ?
                      where url = ?
                      """, key_metadata)
 

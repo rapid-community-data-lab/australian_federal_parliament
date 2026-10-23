@@ -53,6 +53,12 @@ def get_metadata_from_html(html_url, html_text) -> dict | None:
     if metadata['sitting_room'] is None:
         logger.debug('metadata room problem for url ' + html_url)
 
+    if metadata.get('System Id') is None:
+        err = KeyError(f"No 'System Id' found in the HTML for f{html_url}")
+        logger.exception(err)
+
+        raise err
+
     return metadata
 
 
