@@ -116,24 +116,24 @@ def export_transcripts(
     # Betsy's current database only has duplicates for 1901-10-16 House (due to updated transcript)
     # Also a problem for 1911-12-04 which seems to have two listings?
     query_start = """
-        select session_date, lower(session_room) as session_room, 
+        select sitting_date, lower(sitting_room) as sitting_room, 
             url, retrieved, 
             transcript_markup_type, transcript_markup, max(lastmod) as lastmod
         from hansard_transcript
         """
 
-    query_conditions = ["transcript_markup is not null", "session_date is not null"]
+    query_conditions = ["transcript_markup is not null", "sitting_date is not null"]
     if start_date:
-        query_conditions.append(f"session_date >= {start_date.isoformat()}")
+        query_conditions.append(f"sitting_date >= {start_date.isoformat()}")
     if end_date:
-        query_conditions.append(f"session_date < {end_date.isoformat()}")
+        query_conditions.append(f"sitting_date < {end_date.isoformat()}")
 
-    query_end = "group by session_date, session_room"
+    query_end = "group by sitting_date, sitting_room"
 
     query = query_start + " where " + " and ".join(query_conditions) + " " + query_end
 
     transcript_db = sqlite3.connect(transcript_db_file)
-    sessions = transcript_db.execute(query)
+    sittings = transcript_db.execute(query)
 
     # Initialise transcript list
     transcript_list_file = dataset_folder / "transcript_list.csv"
@@ -147,8 +147,8 @@ def export_transcripts(
         transcript_list = DictWriter(transcript_list_fh, fieldnames=["id", "date", "chamber", "transcript_file", "metadata_file"])
         transcript_list.writeheader()
 
-        # Write individual session data and metadata
-        for row in sessions:
+        # Write individual sitting data and metadata
+        for row in sittings:
             chamber = CHAMBER_NAME_MAP.get(row[1], unknown_chamber)
             date = dt.date.fromisoformat(row[0])
 

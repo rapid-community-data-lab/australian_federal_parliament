@@ -99,8 +99,8 @@ def initialise_db(db: sqlite3.Connection, full_refresh_sitemap=False):
                          text,
                          transcript_markup
                          text,
-                         session_date text,
-                         session_room text
+                         sitting_date text,
+                         sitting_room text
                      );
 
                      CREATE table if not exists rapid_meta
@@ -523,26 +523,26 @@ def store_html_metadata(db: sqlite3.Connection):
         from hansard_transcript
         where transcript_markup is not null
           and transcript_markup_type = 'xml'
-          and session_date is null;
+          and sitting_date is null;
         """)
 
     n = 0
     latest = dt.date(1901, 1, 1)
 
-    for session in cursor:
-        metadata = get_metadata_from_html(session[0], session[3])
+    for transcript in cursor:
+        metadata = get_metadata_from_html(transcript[0], transcript[3])
 
-        key_metadata = (metadata['session_date'], metadata['session_room'], session[0])
+        key_metadata = (metadata['sitting_date'], metadata['sitting_room'], transcript[0])
 
         db.execute("""
                      update hansard_transcript
-                     set session_date = ?,
-                         session_room = ?
+                     set sitting_date = ?,
+                         sitting_room = ?
                      where url = ?
                      """, key_metadata)
 
         n = n+1
-        latest = max(latest, metadata["session_date"])
+        latest = max(latest, metadata["sitting_date"])
 
     if n > 0:
         click.echo(f"Date and chamber metadata recorded for {n} transcripts. The most recent of these transcripts was {latest}!")

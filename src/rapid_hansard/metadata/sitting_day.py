@@ -45,7 +45,7 @@ class SittingTranscript:
 class TranscriptDataset:
     title: str
     version: str
-    sessions: Collection[SittingTranscript]
+    transcripts: Collection[SittingTranscript]
     license: License
     uri: str|None = None
     processing_method: str = default_method

@@ -28,8 +28,8 @@ def export_parquet(parsed_db: str, output_folder: str) -> None:
 
     print(f"Creating Parquet tables in {output_folder} from parsed database {parsed_db}")
 
-    print("Creating session table.")
-    parquet_session(db, output_folder / "session.parquet")
+    print("Creating sitting table.")
+    parquet_sitting(db, output_folder / "sitting.parquet")
 
     print("Creating speaker detail table.")
     parquet_speaker_detail(db, output_folder / "speaker_detail.parquet")
@@ -46,16 +46,16 @@ def export_parquet(parsed_db: str, output_folder: str) -> None:
     target.write_text(src.read_text())
 
 
-def parquet_session(db_connection: sqlite3.Connection, destination: Path) -> None:
-    """Creates the table of legislative sessions (sittings)."""
+def parquet_sitting(db_connection: sqlite3.Connection, destination: Path) -> None:
+    """Creates the table of legislative sittings (sittings)."""
 
-    session_query = "SELECT * from session where date >= '1996-01-01'"
+    sitting_query = "SELECT * from sitting where date >= '1996-01-01'"
 
-    sessions = pl.read_database(
-        session_query,
+    sittings = pl.read_database(
+        sitting_query,
         db_connection,
         schema_overrides={
-            "session_id": pl.datatypes.Int64,
+            "sitting_id": pl.datatypes.Int64,
             "url": pl.datatypes.String,
             "transcript_pdf_url": pl.datatypes.String,
             # Load this as a string then convert to a native date - it's a bit tricky
@@ -68,9 +68,9 @@ def parquet_session(db_connection: sqlite3.Connection, destination: Path) -> Non
 
     with tempfile.TemporaryDirectory() as tempdir:
 
-        working_file = Path(tempdir, "session.parquet")
+        working_file = Path(tempdir, "sitting.parquet")
 
-        fixed_date = sessions.with_columns(date=pl.col("date").str.to_date("%Y-%m-%d"))
+        fixed_date = sittings.with_columns(date=pl.col("date").str.to_date("%Y-%m-%d"))
         fixed_date.write_parquet(working_file, compression="zstd", compression_level=22)
 
         shutil.move(working_file, destination)
@@ -107,7 +107,7 @@ def parquet_speaker_detail(db_connection: sqlite3.Connection, destination: Path)
             WITH active_speaker as (
                 SELECT speaker_id, date
                 from paragraph
-                inner join session using(session_id)
+                inner join sitting using(sitting_id)
                 where date >= '1996-01-01'
             )
             SELECT
@@ -160,12 +160,12 @@ def parquet_debate(db_connection: sqlite3.Connection, destination: Path) -> None
     debate_query = """
         SELECT *
         from debate
-        where session_id in (
-            select session_id from session where date >= '1996-01-01'
+        where sitting_id in (
+            select sitting_id from sitting where date >= '1996-01-01'
         )
         """
 
-    sessions = pl.read_database(
+    sittings = pl.read_database(
         debate_query,
         db_connection,
     )
@@ -174,7 +174,7 @@ def parquet_debate(db_connection: sqlite3.Connection, destination: Path) -> None
 
         working_file = Path(tempdir, "debate.parquet")
 
-        sessions.write_parquet(working_file, compression="zstd", compression_level=22)
+        sittings.write_parquet(working_file, compression="zstd", compression_level=22)
 
         shutil.move(working_file, destination)
 
@@ -191,7 +191,7 @@ def parquet_paragraph(db_connection: sqlite3.Connection, destination: Path) -> N
     paragraph_query = """
         SELECT
             para_id,
-            session_id,
+            sitting_id,
             sequence_number,
             speaker_id,
             speaker_detail_id,
@@ -200,7 +200,7 @@ def parquet_paragraph(db_connection: sqlite3.Connection, destination: Path) -> N
             fragment_type as procedural_unit_type,
             paragraph_text as text
         from paragraph
-        inner join session using(session_id)
+        inner join sitting using(sitting_id)
         left outer join speaker_asof on
             speaker_id = phid and
             date >= valid_from and
@@ -216,7 +216,7 @@ def parquet_paragraph(db_connection: sqlite3.Connection, destination: Path) -> N
         batch_size=500000,
         schema_overrides={
             "para_id": pl.datatypes.Int64,
-            "session_id": pl.datatypes.Int64,
+            "sitting_id": pl.datatypes.Int64,
             "sequence_number": pl.datatypes.Int64,
             "speaker_id": pl.datatypes.String,
             "speaker_detail_id": pl.datatypes.Int64,

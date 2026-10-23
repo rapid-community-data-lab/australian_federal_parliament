@@ -40,7 +40,7 @@ def get_metadata_from_html(html_url, html_text) -> dict | None:
 
     try:
         transcript_date = dt.datetime.strptime(metadata['Date'], "%d-%m-%Y").date()
-        metadata['session_date'] = transcript_date
+        metadata['sitting_date'] = transcript_date
     except KeyError:
         pass
     except ValueError:
@@ -48,9 +48,9 @@ def get_metadata_from_html(html_url, html_text) -> dict | None:
             f"Could not parse 'Date' string {metadata['Date']} in metadata for transcript downloaded from{html_url}"
         )
 
-    metadata['session_room'] = metadata.get('Source', None) or metadata.get('Database', None) or None
+    metadata['sitting_room'] = metadata.get('Source', None) or metadata.get('Database', None) or None
 
-    if metadata['session_room'] is None:
+    if metadata['sitting_room'] is None:
         logger.debug('metadata room problem for url ' + html_url)
 
     return metadata
