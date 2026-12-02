@@ -2,6 +2,7 @@ from dataclasses import dataclass, InitVar, field
 from typing import Collection, Any
 import datetime as dt
 from rapid_hansard.metadata.chamber import Chamber
+from rapid_hansard.metadata.license import License
 
 from rapid_hansard import __version__
 
@@ -12,12 +13,6 @@ default_method = (
     f"This dataset was produced on {dt.date.today()}. See the individual sitting transcripts for details of from where "
     "and when each original file was downloaded."
 )
-
-
-@dataclass
-class License:
-    text: str
-    url: str | None = None
 
 
 def generate_transcript_id(date: dt.date, chamber: Chamber) -> str:
@@ -31,7 +26,7 @@ class SittingTranscript:
     date: dt.date
     parliament_house_id: str
     original_source: str
-    original_retrieved_at: str
+    original_retrieved_at: str | None
     speakers: Collection[Any] | None = None
     markup_type: str | None = None
     id: str | None = None

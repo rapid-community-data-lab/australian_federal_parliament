@@ -64,22 +64,23 @@ rapid_hansard export parquet rapid_hansard.db export_parquet/
 
 ### Transcript dataset
 
-Zenodo record: 10.5281/zenodo.23072117
+Zenodo record: https://doi.org/10.5281/zenodo.23072117
 
 The full transcript dataset is the original sitting day transcripts bundled together with metadata and speaker lists.
 
 Sample export command:
 
 ```shell
-rapid_hansard export transcripts transcripts.db rapid_hansard.db hansard_transcripts/
+rapid_hansard export transcripts transcripts.db hansard_transcripts/
 ```
 
 This will produce a nested folder structure with transcripts, metadata, and speaker lists - there will be a great many
 separate files.
 
+The text used for the description of the dataset is in [`templates/hansard_transcript_files.md`](templates/hansard_transcript_files.md).
+
 #### Transcript dataset update checklist
 
 - [ ] Run data export
-- [ ] (recommended) create a zip file of the exported data folder
-- [ ] Create a new version of the Zenodo record, upload the zip file, and upload the `summary.txt` file in the data 
-      folder as well so it can be read in the Zenodo listing.
+- [ ] (Recommended) create a zip file of the exported data folder, or zip files of the year subfolders grouped into decades (e.g. `hansard_transcript_files_1920-1929.zip`, containing subfolders `1920`-`1929`)
+- [ ] Create a new version of the Zenodo record, upload the zip file(s), and the `transcript_list.csv` and `metadata.json` files if they are not included in the zip file(s), and update the **Description** field in Zenodo (it will auto-populate from the previous version, but the text is also in the templates folder of this repository as linked above).

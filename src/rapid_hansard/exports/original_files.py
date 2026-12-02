@@ -52,7 +52,7 @@ def write_transcript_metadata(folder: Path, t_meta: SittingTranscript) -> Path:
     keys_to_export = { "markup_type"}
 
     meta_to_write = {
-        "id": t_meta.id,
+        "id": t_meta.parliament_house_id,
         "date": date_str,
         "chamber": t_meta.chamber.name,
         "original source": {
@@ -116,7 +116,7 @@ def export_transcripts(
     # Betsy's current database only has duplicates for 1901-10-16 House (due to updated transcript)
     # Also a problem for 1911-12-04 which seems to have two listings?
     query_start = """
-        select sitting_date, lower(sitting_room) as sitting_room, 
+        select sitting_date, lower(sitting_room) as sitting_room, ph_id,
             url, retrieved, 
             transcript_markup_type, transcript_markup, max(lastmod) as lastmod
         from hansard_transcript
@@ -153,22 +153,23 @@ def export_transcripts(
             date = dt.date.fromisoformat(row[0])
 
             sitting_meta = SittingTranscript(
+                parliament_house_id=row[2],
                 parliament="Australia",
                 chamber=chamber,
                 date = date,
-                original_source=row[2],
-                original_retrieved_at=row[3],
-                markup_type=row[4]
+                original_source=row[3],
+                original_retrieved_at=row[4],
+                markup_type=row[5]
             )
 
             date_folder = get_folder_for_sitting(dataset_folder, sitting_meta, ensure_exists=True)
 
-            transcript_file = write_transcript_file(date_folder, sitting_meta, row[5])
+            transcript_file = write_transcript_file(date_folder, sitting_meta, row[6])
             metadata_file = write_transcript_metadata(date_folder, sitting_meta)
 
             # Add to overall metadata
             transcript_list.writerow({
-                "id": sitting_meta.id,
+                "id": sitting_meta.parliament_house_id,
                 "date": sitting_meta.date.isoformat(),
                 "chamber": sitting_meta.chamber.name,
                 "transcript_file": str(transcript_file.relative_to(dataset_folder)),
