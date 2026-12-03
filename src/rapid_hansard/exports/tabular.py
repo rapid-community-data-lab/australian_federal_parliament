@@ -1,6 +1,6 @@
 """
 Functions for taking a prebuilt database of Federal parliamentary transcripts and
-parliamentary handbook metdata and creating extracts in various tabular formats.
+parliamentary handbook metadata and creating extracts in various tabular formats.
 
 """
 
@@ -47,7 +47,7 @@ def export_parquet(parsed_db: str, output_folder: str) -> None:
 
 
 def parquet_sitting(db_connection: sqlite3.Connection, destination: Path) -> None:
-    """Creates the table of legislative sittings (sittings)."""
+    """Creates the table of legislative sitting days (sittings)."""
 
     sitting_query = "SELECT * from sitting where date >= '1996-01-01'"
 

@@ -23,7 +23,7 @@ from ...metadata.chamber import CHAMBER_NAME_MAP
 from rapid_hansard import __version__ as rapid_hansard_version
 
 
-rapid_hansard_schema_version = "2026-03-04"
+rapid_hansard_schema_version = "2026-12-03"
 
 
 logger = logging.getLogger(__name__)
@@ -189,10 +189,10 @@ def process_xml_transcript(transcript_key, transcript_pdf_url, xml_str):
         raise e
 
 
-    # Session information first - this is the basic information about the date, house,
+    # Sitting information first - this is the basic information about the date, house,
     # etc. and is the same across all of the elements in this transcript.
-    session = root.find("session.header")
-    session_info = {elem.tag: elem.text for elem in session}
+    sitting = root.find("session.header")
+    sitting_info = {elem.tag: elem.text for elem in sitting}
 
     # The context holds information from the parent elements - it may be added or
     # extended as processing continues.
@@ -330,16 +330,16 @@ def process_xml_transcript(transcript_key, transcript_pdf_url, xml_str):
         for child in children:
             to_process.append((context, child))
 
-    return transcript_key, transcript_pdf_url, "xml", session_info, processed
+    return transcript_key, transcript_pdf_url, "xml", sitting_info, processed
 
 
 def insert_processed_xml_transcript_detail(
     processed_db,
-    session_id,
+    sitting_id,
     debate_id,
     url,
     transcript_pdf_url,
-    session_info,
+    sitting_info,
     paragraphs,
 ):
     """
@@ -347,18 +347,18 @@ def insert_processed_xml_transcript_detail(
 
     """
 
-    # Insert the session details.
+    # Insert the sitting details.
     processed_db.execute(
         """
-        INSERT into session(session_id, url, transcript_pdf_url, date, chamber) 
+        INSERT into sitting(sitting_id, url, transcript_pdf_url, date, chamber) 
             values(?, ?, ?, ?, ?)
         """,
         (
-            session_id,
+            sitting_id,
             url,
             transcript_pdf_url,
-            session_info["date"],
-            CHAMBER_NAME_MAP[session_info["chamber"].lower()].name,
+            sitting_info["date"],
+            CHAMBER_NAME_MAP[sitting_info["chamber"].lower()].name,
         ),
     )
 
@@ -379,7 +379,7 @@ def insert_processed_xml_transcript_detail(
                 INSERT into debate values(?, ?, ?, ?)
 
                 """,
-                (next_debate, session_id, debate_no, debate_title),
+                (next_debate, sitting_id, debate_no, debate_title),
             )
 
             debate_id = next_debate
@@ -401,7 +401,7 @@ def insert_processed_xml_transcript_detail(
         processed_db.execute(
             "INSERT into paragraph values(null, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
-                session_id,
+                sitting_id,
                 sequence_no,
                 speaker_id,
                 debate_id,
@@ -524,10 +524,10 @@ def process_sgml_transcript(transcript_key, transcript_pdf_url, sgml_str):
 
     return transcript_key, transcript_pdf_url, "sgml", None, None
 
-    # # Session information first - this is the basic information about the date, house,
+    # # sitting information first - this is the basic information about the date, house,
     # # etc. and is the same across all of the elements in this transcript.
-    # session = root.find("session.header")
-    # session_info = {elem.tag: elem.text for elem in session}
+    # sitting = root.find("session.header")
+    # sitting_info = {elem.tag: elem.text for elem in sitting}
 
     # # The context holds information from the parent elements - it may be added or
     # # extended as processing continues.
@@ -586,7 +586,7 @@ def process_sgml_transcript(transcript_key, transcript_pdf_url, sgml_str):
     #     for child in children:
     #         to_process.append((context, child))
 
-    # return transcript_key, "sgml", session_info, processed
+    # return transcript_key, "sgml", sitting_info, processed
 
 
 # The set of known bad transcripts - these are also cases that need further
@@ -604,6 +604,7 @@ def initialise_database(db: sqlite3.Connection, transcript_rapid_version):
     db.executescript("""
             DROP table if exists paragraph;
             DROP table if exists session;
+            DROP table if exists sitting;
             DROP table if exists debate;
             DROP table if exists paragraph_enclosing_tag;
             DROP table if exists paragraph_enclosed_tag;
@@ -611,9 +612,9 @@ def initialise_database(db: sqlite3.Connection, transcript_rapid_version):
             DROP table if exists rapid_meta;
 
 
-            create table session
+            create table sitting
             (
-               session_id integer primary key,
+               sitting_id integer primary key,
                url unique,
                transcript_pdf_url,
                date       datetime,
@@ -623,16 +624,16 @@ def initialise_database(db: sqlite3.Connection, transcript_rapid_version):
             create table debate
             (
                debate_id  integer primary key,
-               session_id integer references session,
+               sitting_id integer references sitting,
                debate_no  integer,
                title,
-               unique (session_id, debate_no)
+               unique (sitting_id, debate_no)
             );
 
             create table paragraph
             (
                para_id integer primary key,
-               session_id references session,
+               sitting_id references sitting,
                sequence_number,
                speaker_id,
                debate_id,
@@ -640,7 +641,7 @@ def initialise_database(db: sqlite3.Connection, transcript_rapid_version):
                fragment_type,
                timestamp text,
                paragraph_text,
-               unique (session_id, sequence_number)
+               unique (sitting_id, sequence_number)
             );
 
             /* These paragraph tables are to support exploration of the (XML) tags and
@@ -732,9 +733,9 @@ def run_transcript_processing(db: sqlite3.Connection, transcripts):
 
         tasks_in_flight = set()
 
-        # We generate session_ids and debate_ids sequentially as surrogate keys.
-        # Session IDs map directly to one transcript - debate ids are more complex.
-        session_id = 1
+        # We generate sitting_ids and debate_ids sequentially as surrogate keys.
+        # Sitting IDs map directly to one transcript - debate ids are more complex.
+        sitting_id = 1
         next_debate = 1
 
         speaker_keys = set()
@@ -768,44 +769,44 @@ def run_transcript_processing(db: sqlite3.Connection, transcripts):
                         url,
                         transcript_pdf_url,
                         transcript_type,
-                        session_info,
+                        sitting_info,
                         paragraphs,
                     ) = task.result()
 
                     if transcript_type == "xml":
                         next_debate = insert_processed_xml_transcript_detail(
                             db,
-                            session_id,
+                            sitting_id,
                             next_debate,
                             url,
                             transcript_pdf_url,
-                            session_info,
+                            sitting_info,
                             paragraphs,
                         )
 
-                    session_id += 1
+                    sitting_id += 1
 
-                print("Completed:", session_id)
+                print("Completed:", sitting_id)
 
         for task in cf.as_completed(tasks_in_flight):
             (
                 url,
                 transcript_pdf_url,
                 transcript_type,
-                session_info,
+                sitting_info,
                 paragraphs,
             ) = task.result()
             if transcript_type == "xml":
                 next_debate = insert_processed_xml_transcript_detail(
                     db,
-                    session_id,
+                    sitting_id,
                     next_debate,
                     url,
                     transcript_pdf_url,
-                    session_info,
+                    sitting_info,
                     paragraphs,
                 )
-            session_id += 1
+            sitting_id += 1
 
     db.execute("commit")
 
