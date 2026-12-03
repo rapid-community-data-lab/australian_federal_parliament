@@ -12,14 +12,14 @@ This dataset was prepared by the Reusable and Accessible Public Interest Documen
 The details of each file are shown below. Note that this will change and evolve over time as we standardise and improve how we handle the transcripts and in response to researchers' needs.
 
 
-### Session
+### Sitting
 
-(Note this will be renamed in future versions to avoid confusion between a sitting day and a legislative session within a government.)
+(Note this was called 'session' in earlier versions and has been renamed to avoid confusion between a sitting day and a legislative session within a government.)
 
-A session is a single sitting on a single day of a particular chamber of Federal Parliament. The date is nominal and records the starting day of the sitting: sittings can and do stretch into the next day.
+A sitting is a single day of a particular chamber of Federal Parliament. The date is nominal and records the starting day of the sitting: sittings can and do stretch into the next day.
 
-- *session_id*: An internally consistent identifier for this sitting of a chamber.
-- *url*: The link to the start of this sittings transcript in ParlInfo.
+- *sitting_id*: An internally consistent identifier for this sitting of a chamber.
+- *url*: The link to the start of this sitting's transcript in ParlInfo.
 - *transcript_pdf_url*: The sittings transcript in PDF format.
 - *date*: The date of the sitting.
 - *chamber*: The chamber of parliament meeting in this sitting ('House' or 'Senate')
@@ -46,7 +46,7 @@ This can be filtered directly to find when particular speakers had various roles
 Debate title captures the procedural order of business and the associated hierarchical structure assigned by the transcription process. Titles are rarely explicitly stated in the audio of proceedings, but do tend to follow the order of the day's business as decided by that chamber.
 
 - *debate_id*: The unique identifier for this debate title in the transcript. Consecutive sequences with the same debate title in the same sitting transcript are assigned the same ID. But debates can be adjourned and resumed on the same or different days, so this is not a reliable structure for counting.
-- *session_id*: The identifier for the sitting day of this debate.
+- *sitting_id*: The identifier for the sitting day of this debate.
 - *debate_no*: The sequential number of the debate on the day, taking into account that this may include non-real changes that are a productive of how transcripts are encoded.
 - *title*: The title of this particular debate. This is formed by concatenating all title lines for all enclosing headings for the debate at this point.
 
@@ -56,7 +56,7 @@ Debate title captures the procedural order of business and the associated hierar
 The paragraph table holds the non-heading text of the transcript and corresponds approximately to what is said (or entered into on behalf of) for the Hansard record. This includes: speeches, questions and answers (both with and without notice so may be spoken or written), presentation of petitions, motions, the text included within tables and more.
 
 - *para_id*: A unique identifier for this paragraph.
-- *session_id*: The session for this paragraph of text.
+- *sitting_id*: The sitting for this paragraph of text.
 - *sequence_number*: The sequence number of this paragraph within the days transcript.
 - *speaker_id*: The transcripts speaker identifier, which is typically a parliament house assigned ID, but may also include various role and other IDs (for example, the speaker has a separate identifier to their parliamentary identifier)
 - *speaker_detail_id*: A key in the speaker_detail table that gives the details of this speaker _at the point in time of this sitting day_
