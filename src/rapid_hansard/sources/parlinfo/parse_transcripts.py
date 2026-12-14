@@ -28,6 +28,7 @@ rapid_hansard_schema_version = "2026-12-03"
 
 logger = logging.getLogger(__name__)
 
+
 @dc.dataclass
 class TranscriptContext:
     """Keeps track of all enclosing context for an element."""
@@ -49,6 +50,7 @@ class ParagraphDetail:
     Paragraph level details.
 
     """
+
     text: str
     speaker: dict = dc.field(default_factory=dict)
     timestamp: str | None = None
@@ -83,7 +85,6 @@ def process_debate_info(element):
         "subdeabte.1",
         "subdebate",
     ):
-
         for debateinfo in itertools.chain(
             # Standard
             element.findall("subdebateinfo"),
@@ -109,38 +110,41 @@ def remove_para_markup(paragraph):
 # The set of classes that indicate paragraph text that is not part of the speech itself.
 # There are a whole lot of these - the focus is on the major elements/common procedural
 # contextual info that is generated and would impact on text/searching.
-REMOVE_CLASSES = set([
-    "HPS-Electorate",
-    "HPS-Electorate1",
-    "HPS-GeneralIInterjecting",
-    "HPS-GeneralIInterjecting1",
-    "HPS-GeneralInterjecting",
-    "HPS-MemberAnswer",
-    "HPS-MemberAnswer1",
-    "HPS-MemberContinuation",
-    "HPS-MemberContinuation1",
-    "HPS-MemberIInterjecting",
-    "HPS-MemberInterjecting",
-    "HPS-MemberInterjecting1",
-    "HPS-MemberQuestion",
-    "HPS-MemberQuestion1",
-    "HPS-MemberSpeech",
-    "HPS-MemberSpeech1",
-    "HPS-MinisterialTitles",
-    "HPS-MinisterialTitles1",
-    "HPS-Ministry",
-    "HPS-OfficeAnswer",
-    "HPS-OfficeContinuation",
-    "HPS-OfficeContinuation1",
-    "HPS-OfficeIInterjecting",
-    "HPS-OfficeInterjecting",
-    "HPS-OfficeInterjecting1",
-    "HPS-OfficeQuestion",
-    "HPS-OfficeSpeech",
-    "HPS-OfficeSpeech1",
-    "HPS-Time",
-    "HPS-Time1",
-])
+REMOVE_CLASSES = set(
+    [
+        "HPS-Electorate",
+        "HPS-Electorate1",
+        "HPS-GeneralIInterjecting",
+        "HPS-GeneralIInterjecting1",
+        "HPS-GeneralInterjecting",
+        "HPS-MemberAnswer",
+        "HPS-MemberAnswer1",
+        "HPS-MemberContinuation",
+        "HPS-MemberContinuation1",
+        "HPS-MemberIInterjecting",
+        "HPS-MemberInterjecting",
+        "HPS-MemberInterjecting1",
+        "HPS-MemberQuestion",
+        "HPS-MemberQuestion1",
+        "HPS-MemberSpeech",
+        "HPS-MemberSpeech1",
+        "HPS-MinisterialTitles",
+        "HPS-MinisterialTitles1",
+        "HPS-Ministry",
+        "HPS-OfficeAnswer",
+        "HPS-OfficeContinuation",
+        "HPS-OfficeContinuation1",
+        "HPS-OfficeIInterjecting",
+        "HPS-OfficeInterjecting",
+        "HPS-OfficeInterjecting1",
+        "HPS-OfficeQuestion",
+        "HPS-OfficeSpeech",
+        "HPS-OfficeSpeech1",
+        "HPS-Time",
+        "HPS-Time1",
+    ]
+)
+
 
 def remove_p_markup(paragraph):
     """
@@ -174,7 +178,7 @@ def remove_p_markup(paragraph):
 
     # Remove leading leftover brackets and punctuation from the procedural elements
     # above.
-    return re.sub(r'^[()—\-: ]*', "", extracted_text)
+    return re.sub(r"^[()—\-: ]*", "", extracted_text)
 
 
 def process_xml_transcript(transcript_key, transcript_pdf_url, xml_str):
@@ -185,9 +189,10 @@ def process_xml_transcript(transcript_key, transcript_pdf_url, xml_str):
     try:
         root = ET.fromstring(xml_str)
     except ET.ParseError as e:
-        logger.exception(f"Parsing (XML) error occurred for transcript {transcript_key}")
+        logger.exception(
+            f"Parsing (XML) error occurred for transcript {transcript_key}"
+        )
         raise e
-
 
     # Sitting information first - this is the basic information about the date, house,
     # etc. and is the same across all of the elements in this transcript.
@@ -210,7 +215,6 @@ def process_xml_transcript(transcript_key, transcript_pdf_url, xml_str):
     fragment_type = None
 
     while to_process:
-
         context, element = to_process.pop()
 
         tag = element.tag
@@ -220,6 +224,9 @@ def process_xml_transcript(transcript_key, transcript_pdf_url, xml_str):
         #   - Questions and answers are usually part of the same fragment
         #   - petitions rarely have embedded speeches - in some cases this will generate
         #     a fragment_number that isn't used.
+        #
+        # There are also other procedural types that we have yet to cover, like
+        # divisions
         if tag in ("speech", "motionnospeech", "petition", "question", "answer"):
             fragment_number += 1
             fragment_type = tag
@@ -257,20 +264,61 @@ def process_xml_transcript(transcript_key, transcript_pdf_url, xml_str):
 
         # Finally - the thing we actually care about - the paragraphs of text
         elif tag in ("p", "para"):
-
+            # Capture rough details of markup so we can index transcripts for
+            # investigation if we see something weird.
             enclosed_tags = set()
             enclosed_classes = set()
 
-            for e in element.iter():
+            enclosed = element.iter()
+            next(enclosed)  # Exclude the root/current tag from enclosed
+
+            for e in enclosed:
                 enclosed_tags.add(e.tag)
                 if "class" in e.attrib:
                     enclosed_classes.add(e.attrib["class"])
 
-
             timestamp = None
+            is_leaf = True
+
+            # Handle an edge case: some transcripts have some (vestigial?) para tags
+            # at a high level in the tree, that themselves wrap whole speeches and para
+            # tags. Without handling these we end up with some giant paragraphs and miss
+            # the complete details of the speeches...
+            #
+            # Query to find transcripts + the first section where this occurs. We also
+            # need to exclude paragraphs enclosed in tables, as they are a whole
+            # different set of problems to worry about.
+            #
+            # With the sqlite CLI, try: .mode csv; .header on; .output check.csv
+            #
+            # with nested_para as (
+            #     select sitting_id, debate_id, para_id
+            #     from paragraph_enclosing_tag
+            #     inner join paragraph using(para_id)
+            #     where tag = 'para'
+            #         and para_id not in (
+            #             select para_id
+            #             from paragraph_enclosing_tag
+            #             where tag = 'table'
+            #         )
+            # )
+            # select
+            #     date,
+            #     chamber,
+            #     url,
+            #     debate.title,
+            #     paragraph.paragraph_text
+            # from nested_para
+            # inner join paragraph using(para_id)
+            # inner join sitting using (sitting_id)
+            # inner join debate using (debate_id)
+            # order by date, chamber;
+
+            if tag == "para" and "para" in enclosed_tags:
+                is_leaf = False
 
             # For new style paragraph tags, look for the speaker ID in the href.
-            if tag == "p":
+            elif tag == "p":
                 paragraph_text = remove_p_markup(element)
 
                 # Reset speaker when we hit an interjection. This is to handle
@@ -298,24 +346,27 @@ def process_xml_transcript(transcript_key, transcript_pdf_url, xml_str):
             else:
                 paragraph_text = remove_para_markup(element)
 
-            para = ParagraphDetail(paragraph_text, timestamp=timestamp, speaker=speaker)
+            if is_leaf:
+                para = ParagraphDetail(
+                    paragraph_text, timestamp=timestamp, speaker=speaker
+                )
 
-            # Always attach the current speaker reference - this means that runs of
-            # paragraphs without otherwise attributing the speaker be assigned
-            # implicitly to the same speaker.
-            context = dc.replace(
-                context,
-                speaker=speaker,
-                fragment_number=fragment_number,
-                fragment_type=fragment_type,
-                enclosed_tags=enclosed_tags,
-                enclosed_classes=enclosed_classes,
-            )
+                # Always attach the current speaker reference - this means that runs of
+                # paragraphs without otherwise attributing the speaker be assigned
+                # implicitly to the same speaker.
+                context = dc.replace(
+                    context,
+                    speaker=speaker,
+                    fragment_number=fragment_number,
+                    fragment_type=fragment_type,
+                    enclosed_tags=enclosed_tags,
+                    enclosed_classes=enclosed_classes,
+                )
 
-            processed.append((context, para))
+                processed.append((context, para))
 
-            # Continue as the leaf nodes are the p/para elements.
-            continue
+                # Continue as the leaf nodes are the p/para elements.
+                continue
 
         # Pass through - the set of parent tags for this particular context. This is so
         # we can defer processing a bit further down the track as most of these might
@@ -350,7 +401,7 @@ def insert_processed_xml_transcript_detail(
     # Insert the sitting details.
     processed_db.execute(
         """
-        INSERT into sitting(sitting_id, url, transcript_pdf_url, date, chamber) 
+        INSERT into sitting(sitting_id, url, transcript_pdf_url, date, chamber)
             values(?, ?, ?, ?, ?)
         """,
         (
@@ -362,14 +413,11 @@ def insert_processed_xml_transcript_detail(
         ),
     )
 
-    # speaker_keys = set()
-
     last_debate_title = None
     next_debate = debate_id + 1
     debate_no = 1
 
     for sequence_no, (context, para) in enumerate(paragraphs):
-
         debate_title = "\n".join(c.get("title", "") or "" for c in context.debate_info)
 
         # Create a new debate sequence whenever the title changes.
@@ -519,8 +567,9 @@ def process_sgml_transcript(transcript_key, transcript_pdf_url, sgml_str):
     try:
         root = ET.fromstring(transformed)
     except ET.ParseError as e:
-        logger.exception(f"Parsing (SGML) error occurred for transcript {transcript_key}. SKIPPING.")
-
+        logger.exception(
+            f"Parsing (SGML) error occurred for transcript {transcript_key}. SKIPPING."
+        )
 
     return transcript_key, transcript_pdf_url, "sgml", None, None
 
@@ -601,7 +650,8 @@ ignore_transcripts = set(
 
 
 def initialise_database(db: sqlite3.Connection, transcript_rapid_version):
-    db.executescript("""
+    db.executescript(
+        """
             DROP table if exists paragraph;
             DROP table if exists session;
             DROP table if exists sitting;
@@ -668,7 +718,7 @@ def initialise_database(db: sqlite3.Connection, transcript_rapid_version):
                class,
                primary key (para_id, class)
             );
-               
+
             CREATE table rapid_meta
             (
                key text primary key,
@@ -677,20 +727,22 @@ def initialise_database(db: sqlite3.Connection, transcript_rapid_version):
 
             pragma
             journal_mode=WAL;
-            """)
+            """
+    )
 
-    db.execute(f"""
-        insert into rapid_meta (key, value) values 
+    db.execute(
+        f"""
+        insert into rapid_meta (key, value) values
             ('rapid_hansard_version', '{rapid_hansard_version}'),
             ('rapid_hansard_schema_version', '{rapid_hansard_schema_version}'),
             ('transcript_rapid_hansard_version', '{transcript_rapid_version}')
-    """)
+    """
+    )
 
 
 def get_transcript_list(
-    db: sqlite3.Connection,
-    skip_format: str|None = None,
-    sample_rate: int = 1) -> sqlite3.Cursor:
+    db: sqlite3.Connection, skip_format: str | None = None, sample_rate: int = 1
+) -> sqlite3.Cursor:
     """
     Fetches a list of transcripts to process.
 
@@ -713,10 +765,10 @@ def get_transcript_list(
     where_statement = " and ".join(conditions)
 
     query = f"""
-        SELECT 
+        SELECT
             url,
-            transcript_pdf_url, 
-            transcript_markup_type, 
+            transcript_pdf_url,
+            transcript_markup_type,
             transcript_markup
         from hansard_transcript
         where {where_statement}
@@ -729,8 +781,7 @@ def get_transcript_list(
 def run_transcript_processing(db: sqlite3.Connection, transcripts):
     db.execute("begin")
 
-    with cf.ProcessPoolExecutor(8) as pool:
-
+    with cf.ProcessPoolExecutor() as pool:
         tasks_in_flight = set()
 
         # We generate sitting_ids and debate_ids sequentially as surrogate keys.
@@ -741,7 +792,6 @@ def run_transcript_processing(db: sqlite3.Connection, transcripts):
         speaker_keys = set()
 
         for url, transcript_pdf_url, transcript_type, transcript in transcripts:
-
             if url in ignore_transcripts:
                 continue
 
@@ -813,17 +863,20 @@ def run_transcript_processing(db: sqlite3.Connection, transcripts):
 
 def get_transcript_rapid_version(db: sqlite3.Connection) -> str | None:
     try:
-        version = db.execute("select value from rapid_meta where key = 'rapid_hansard_version'").fetchone()[0]
+        version = db.execute(
+            "select value from rapid_meta where key = 'rapid_hansard_version'"
+        ).fetchone()[0]
     except:
         version = None
     return version
 
 
 def process_transcripts(
-    transcript_db_fn: str|Path,
-    processed_db_fn: str|Path,
-    skip_format: str|None=None,
-    sample_rate: int=1) -> None:
+    transcript_db_fn: str | Path,
+    processed_db_fn: str | Path,
+    skip_format: str | None = None,
+    sample_rate: int = 1,
+) -> None:
     transcript_db = sqlite3.connect(transcript_db_fn, isolation_level=None)
     processed_db = sqlite3.connect(processed_db_fn, isolation_level=None)
 
@@ -832,6 +885,8 @@ def process_transcripts(
     initialise_database(processed_db, transcript_rapid_version)
 
     ## Fetch the list of transcripts to be processed
-    transcripts_list = get_transcript_list(transcript_db, skip_format=skip_format, sample_rate=sample_rate)
+    transcripts_list = get_transcript_list(
+        transcript_db, skip_format=skip_format, sample_rate=sample_rate
+    )
 
     run_transcript_processing(processed_db, transcripts_list)
