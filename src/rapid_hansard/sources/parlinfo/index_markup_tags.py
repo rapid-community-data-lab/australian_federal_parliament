@@ -9,18 +9,12 @@ fragments for comparison with other processing.
 
 """
 
-# /// script
-# requires-python = ">=3.12"
-# dependencies = [
-#   "lxml"
-# ]
-# ///
-
 import collections
 import concurrent.futures as cf
 import sqlite3
 
 from html.parser import HTMLParser
+from pathlib import Path
 
 import lxml.html
 
@@ -43,7 +37,6 @@ class StartEndTagParser(HTMLParser):
 
     @property
     def tag_total_counts(self):
-
         keys = set(self.start_tag_counts) | set(self.end_tag_counts)
 
         return {
@@ -57,9 +50,9 @@ class StartEndTagParser(HTMLParser):
         self.end_tag_counts[tag] += 1
 
 
-def count_tags(transcript_key, transcript_type, transcript_str):
+def count_transcript_tags(transcript_key, transcript_type, transcript_str):
     """
-    Extract the set of tag paths existing in the transcript.
+    Count opening and closing tags in each transcript.
 
     """
 
@@ -79,16 +72,17 @@ def count_tags(transcript_key, transcript_type, transcript_str):
 def insert_tag_counts(db, extracted_tag_counts):
     """Insert extracted tag counts into the DB."""
 
-    for transcript_key, transcript_type, tags in extracted_tag_counts:
-        db.executemany(
-            """
-            INSERT into transcript_tag values (?, ?, ?, ?, ?)
-            """,
-            (
-                (transcript_key, transcript_type, tag, start_count, end_count)
-                for tag, (start_count, end_count) in tags.items()
-            ),
-        )
+    transcript_key, transcript_type, tags = extracted_tag_counts
+
+    db.executemany(
+        """
+        INSERT into transcript_tag values (?, ?, ?, ?, ?)
+        """,
+        (
+            (transcript_key, transcript_type, tag, start_count, end_count)
+            for tag, (start_count, end_count) in tags.items()
+        ),
+    )
 
 
 def count_parlinfo_nav_items(transcript_key, html_str):
@@ -109,12 +103,14 @@ def count_parlinfo_nav_items(transcript_key, html_str):
     return transcript_key, len(nav_hierarchy_items), len(nav_links)
 
 
-if __name__ == "__main__":
+def count_all_transcript_tags(
+    transcript_db_fn: str | Path,
+    processed_db_fn: str | Path,
+) -> None:
+    transcript_db = sqlite3.connect(transcript_db_fn, isolation_level=None)
+    processed_db = sqlite3.connect(processed_db_fn, isolation_level=None)
 
-    transcript_db = sqlite3.connect("../../federal_parliament/transcripts_progress.db", isolation_level=None)
-    index_db = sqlite3.connect("transcript_markup_index.db", isolation_level=None)
-
-    index_db.executescript(
+    processed_db.executescript(
         """
         DROP table if exists transcript_tag;
         DROP table if exists transcript_toc;
@@ -134,83 +130,28 @@ if __name__ == "__main__":
             toc_link_count
         );
 
-
         pragma journal_mode=WAL;
         """
     )
 
-    with cf.ProcessPoolExecutor(8) as pool:
+    to_process = transcript_db.execute(
+        """
+        SELECT
+            url,
+            transcript_markup_type,
+            html_ref_page,
+            transcript_markup
+        from hansard_transcript
+        where retrieved is not null
+            and transcript_markup is not null
+        """
+    )
+    processed_db.execute("begin")
 
-        index_db.execute("begin")
-
-        # Process HTML to get the table of contents number of items for each transcript
-        html_tables_of_contents = transcript_db.execute(
-            """
-            SELECT url, html_ref_page
-            from hansard_transcript
-            where retrieved is not null
-                and transcript_markup is not null
-            order by url
-            """
+    for i, (url, transcript_type, html, transcript) in enumerate(to_process):
+        print(f"Processing transcript {i}", end='\r')
+        insert_tag_counts(
+            processed_db, count_transcript_tags(url, transcript_type, transcript)
         )
 
-        tasks_in_flight = set()
-        toc_processed = 0
-
-        # Unlike the transcript processing this is fast, so doesn't really need a
-        # process pool, but since we have it set up anyway...
-        for url, html_toc in html_tables_of_contents:
-
-            tasks_in_flight.add(pool.submit(count_parlinfo_nav_items, url, html_toc))
-
-            if len(tasks_in_flight) > 200:
-                completed, tasks_in_flight = cf.wait(tasks_in_flight, timeout=1)
-
-                index_db.executemany(
-                    "INSERT into transcript_toc values(?, ?, ?)",
-                    (f.result() for f in completed),
-                )
-
-                toc_processed += len(completed)
-                print("Completed:", toc_processed)
-
-        # Don't forget to process the final batch
-        index_db.executemany(
-            "INSERT into transcript_toc values(?, ?, ?)",
-            (f.result() for f in tasks_in_flight),
-        )
-
-        ## Process the tag counts for each transcript
-        transcripts = transcript_db.execute(
-            """
-            SELECT url, transcript_markup_type, transcript_markup
-            from hansard_transcript
-            where retrieved is not null
-                and transcript_markup is not null
-            order by url
-            """
-        )
-
-        tasks_in_flight = set()
-        transcripts_processed = 0
-
-        # Note that this is done using a process pool because this is otherwise quite
-        # slow.
-        for url, transcript_type, transcript in transcripts:
-
-            tasks_in_flight.add(
-                pool.submit(count_tags, url, transcript_type, transcript)
-            )
-
-            if len(tasks_in_flight) > 200:
-                completed, tasks_in_flight = cf.wait(tasks_in_flight, timeout=1)
-
-                insert_tag_counts(index_db, [f.result() for f in completed])
-
-                transcripts_processed += len(completed)
-                print("Completed:", transcripts_processed)
-
-        # Don't forget to process the final batch
-        insert_tag_counts(index_db, [f.result() for f in tasks_in_flight])
-
-        index_db.execute("commit")
+    processed_db.execute("commit")

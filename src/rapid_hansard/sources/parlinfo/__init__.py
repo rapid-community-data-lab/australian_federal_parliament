@@ -1,2 +1,3 @@
 from rapid_hansard.sources.parlinfo.download_transcripts import run_transcript_download, initialise_db
 from rapid_hansard.sources.parlinfo.parse_transcripts import process_transcripts
+from rapid_hansard.sources.parlinfo.index_markup_tags import count_all_transcript_tags

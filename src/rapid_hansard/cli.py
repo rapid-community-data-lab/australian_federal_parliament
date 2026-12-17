@@ -4,7 +4,7 @@ import logging
 import sqlite3
 
 from rapid_hansard.__init__ import __version__
-from rapid_hansard.sources.parlinfo import run_transcript_download, initialise_db, process_transcripts
+from rapid_hansard.sources.parlinfo import run_transcript_download, initialise_db, process_transcripts, count_all_transcript_tags
 from rapid_hansard.sources.parliamentary_handbook import fetch_all as ph_fetch_all
 from rapid_hansard.exports.tabular import export_parquet
 from rapid_hansard.exports.original_files import export_transcripts
@@ -107,6 +107,22 @@ def parse(transcript_db: Path, parsed_db: Path, skip_format: str|None, sample_ra
         parsed_db: Filename for the database of parsed transcript data. If the database already exists, it will be overwritten. Example: rapid_hansard.db
     """
     process_transcripts(transcript_db, parsed_db, skip_format, sample_rate=sample_rate)
+
+
+@cli.command()
+@click.argument('transcript_db', type=click.Path(exists=True), default="transcripts.db")
+@click.argument('tag_count_db', type=click.Path(), default="transcript_tag_summary.db")
+def inventory_tags(transcript_db: Path, tag_count_db: Path):
+    """
+    Inventory the tags used across all collected transcripts.
+
+    This is intended to support the comprehensiveness of transcript processing, and
+    may not be very useful on it's own.
+
+    This is also intentionally simple + single threaded, so it may take a while.
+
+    """
+    count_all_transcript_tags(transcript_db, tag_count_db)
 
 
 @cli.group(epilog=("Examples:\n\n\b\n"
