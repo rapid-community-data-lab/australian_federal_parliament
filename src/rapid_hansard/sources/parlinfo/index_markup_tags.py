@@ -34,6 +34,7 @@ class StartEndTagParser(HTMLParser):
         super().__init__()
         self.start_tag_counts = collections.Counter()
         self.end_tag_counts = collections.Counter()
+        self.tag_attribute_counts = collections.Counter()
 
     @property
     def tag_total_counts(self):
@@ -45,6 +46,10 @@ class StartEndTagParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         self.start_tag_counts[tag] += 1
+
+        for key, value in attrs:
+            self.tag_attribute_counts[(tag, key, value)] += 1
+
 
     def handle_endtag(self, tag):
         self.end_tag_counts[tag] += 1
@@ -61,18 +66,31 @@ def count_transcript_tags(transcript_key, transcript_type, transcript_str):
     parser.feed(transcript_str)
 
     all_tags = parser.tag_total_counts
+    tag_attributes = parser.tag_attribute_counts
 
     return (
         transcript_key,
         transcript_type,
         all_tags,
+        tag_attributes
     )
 
 
-def insert_tag_counts(db, extracted_tag_counts):
+def insert_tag_attribute_counts(db, transcript_key, transcript_type, tag_attributes):
     """Insert extracted tag counts into the DB."""
 
-    transcript_key, transcript_type, tags = extracted_tag_counts
+    db.executemany(
+        """
+        INSERT into transcript_tag_attribute values (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            (transcript_key, transcript_type, tag, attr, value, count)
+            for (tag, attr, value), count in tag_attributes.items()
+        ),
+    )
+
+def insert_tag_counts(db, transcript_key, transcript_type, tags):
+    """Insert extracted tag counts into the DB."""
 
     db.executemany(
         """
@@ -113,6 +131,7 @@ def count_all_transcript_tags(
     processed_db.executescript(
         """
         DROP table if exists transcript_tag;
+        DROP table if exists transcript_tag_attribute;
         DROP table if exists transcript_toc;
 
         CREATE table transcript_tag(
@@ -122,6 +141,16 @@ def count_all_transcript_tags(
             start_count,
             end_count,
             primary key (url, tag)
+        );
+
+        CREATE table transcript_tag_attribute(
+            url,
+            transcript_type,
+            tag,
+            attr,
+            value,
+            count,
+            primary key (url, tag, attr, value)
         );
 
         CREATE table transcript_toc(
@@ -150,8 +179,17 @@ def count_all_transcript_tags(
 
     for i, (url, transcript_type, html, transcript) in enumerate(to_process):
         print(f"Processing transcript {i}", end='\r')
+
+        _, _, tags, tag_attributes = count_transcript_tags(
+            url, transcript_type, transcript
+        )
+
         insert_tag_counts(
-            processed_db, count_transcript_tags(url, transcript_type, transcript)
+            processed_db, url, transcript_type, tags
+        )
+
+        insert_tag_attribute_counts(
+            processed_db, url, transcript_type, tag_attributes
         )
 
     processed_db.execute("commit")
