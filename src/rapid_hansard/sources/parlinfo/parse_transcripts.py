@@ -51,18 +51,20 @@ class Element:
     start_pos: tuple[int, int]
 
     # the sequence number of the element in opening order of the doc.
-    open_idx: int
+    # elements are stored as a list in document opening order for processing.
+    sequence_no: int
+
+    # The enclosing elements for this one.
+    enclosed_by: list[int]
 
     # Data is keyed from the last tag's (open or close) idx sequence number, so we can
     # reassemble things in the right order for data elements where there are weird
     # nestings of structural units.
     data: dict[int, str] = dc.field(default_factory=dict)
 
-    # Number of elements enclosed by this one (including itself).
-    # So if elements is a list of elements:
-    #   elements[i: i + elements[i].enclosed_element_count]
-    # is this element plus everything it encloses.
-    enclosed_element_count: int | None = None
+    # The index of the elements fully enclosed by this element (from sequence_no:
+    # enclosed_sequence_no). Not populated until the element is closed.
+    enclosed_sequence_no: int | None = None
 
 
 class TranscriptLinearElementsParser(html.parser.HTMLParser):
@@ -145,7 +147,9 @@ class TranscriptLinearElementsParser(html.parser.HTMLParser):
 
         """
 
-        e = Element(tag, attrs, self.getpos(), self.element_count)
+        e = Element(
+            tag, attrs, self.getpos(), self.element_count, self.open_elements.copy()
+        )
         self.elements.append(e)
         self.open_elements.append(self.element_count)
         self.element_count += 1
@@ -181,9 +185,7 @@ class TranscriptLinearElementsParser(html.parser.HTMLParser):
 
         assert self.elements[open_element_idx].tag == tag
 
-        open_element.enclosed_element_count = (
-            self.element_count - open_element.open_idx + 1
-        )
+        open_element.enclosed_sequence_no = self.element_count
 
         self.current_tag_sequence += 1
 
@@ -203,9 +205,7 @@ class TranscriptLinearElementsParser(html.parser.HTMLParser):
             open_element_idx = self.open_elements.pop()
             open_element = self.elements[open_element_idx]
 
-            open_element.enclosed_element_count = (
-                self.element_count - open_element.open_idx + 1
-            )
+            open_element.enclosed_sequence_no = self.element_count
 
             self.current_tag_sequence += 1
 
@@ -794,8 +794,6 @@ class Sitting:
 
     """
 
-    sitting_id: int
-
     date: dt.date
     proof: bool
     chamber: str
@@ -823,8 +821,7 @@ class Title:
     # meeting: str
     # date: dt.date
 
-    title_id: int = 0  # handle_debate_element will increment this as necessary.
-    sitting_id: int = 1  # This shouldn't be changed here, it's needed for id generation
+    title_id: int = -1  # add_title will increment and generate a new row when called.
 
     # The actual hierarchical title lines
     # TODO: check completeness against the html navigation elements?
@@ -832,47 +829,102 @@ class Title:
     # linking?
     title_lines: list[str] = dc.field(default_factory=list)
 
-    # Attrs of tag associated with the title for checking
-    title_attrs: list[dict[str, str]] = dc.field(default_factory=list)
+    # The enclosing elements relevant to tracking title nesting.
+    enclosing: list[Element] = dc.field(default_factory=list)
 
-    # The source tags for each of the above title lines, to keep track of nesting and
-    # check element rules are consistent.
-    title_source_tag: list[str] = dc.field(default_factory=list)
-
-    TAG_LEVEL_MAP = {
-        # XML + SGML
-        "debate": 0,
-        # SGML
-        "debate.sub1": 1,
-        "debate.sub2": 2,
-        "sso": None,  # Needs to be handled contextually?
-        # XML (Yes these are mispellings that occur)
-        "subdeabte.1": 1,
-        "subdebate": 1,
-        "subdebate.1": 1,
-        "subdebate.2": 2,
-        "subdebate.3": 3,
-        "subdebate.4": 4,
+    # If a title is enclosed by these it isn't a procedural title.
+    IGNORE_ENCLOSING = {
+        "ayes",
+        "cognate",
+        "cognateinfo",
+        "division",
+        "division.data",
+        "noes",
+        "pairs",
+        "table",
     }
 
-    def handle_debate_element(self, elements, element_index):
+    # These are the block markers of the procedurally titled entries.
+    TAG_TITLE_HANDLERS = {
+        "answers.to.questions",
+        "debate",
+        "debate.sub1",
+        "debate.sub2",
+        "petition.group",
+        "petition.grp",
+        "qts",
+        "question.block",
+        "qwn",
+        "rdi",
+        "sso",
+        "subdeabte.1",
+        "subdebate",
+        "subdebate.1",
+        "subdebate.2",
+        "subdebate.3",
+        "subdebate.4",
+        # "answer",
+        # "answer.to.qon",
+        # "answer.to.qwn",
+        # "business.start",
+        # "chamber.xscript",
+        # "continue",
+        # "debate.info",
+        # "debateinfo",
+        # "fedchamb.xscript",
+        # "hansard",
+        # "head",
+        # "html",
+        # "interject",
+        # "interjection",
+        # "item",
+        # "list",
+        # "maincomm.xscript",
+        # "meta",
+        # "para",
+        # "petition",
+        # "petition.groupinfo",
+        # "petitioninfo",
+        # "proctext",
+        # "question",
+        # "quote",
+        # "rdi.item",
+        # "speech",
+        # "subdebateinfo",
+        # "subdebateinfo.1",
+    }
+
+    def add_title(self, title_line, enclosing_element):
+        """Add a level to the current title."""
+
+        self.title_lines.append(title_line)
+        self.enclosing.append(enclosing_element)
+
+        self.title_id += 1
+
+        row = dc.asdict(self)
+        del row["enclosing"]
+
+        row["full_title"] = "\n".join(self.title_lines)
+
+        return row
+
+    def pop_closing(self):
+        """Pop a title, usually when we've closed a titled section."""
+
+        self.title_lines.pop()
+        self.enclosing.pop()
+
+    def reset(self):
         """
-        Update in place with new element indicating a title.
+        Drop all title elements and open enclosing titles.
 
-        Returns the resulting data row for capture.
+        This is typically to handle some interesting nesting of various debate level
+        structures that aren't always consistent.
 
         """
-        element = enclosed_elements[0]
-        level = self.TAG_LEVEL_MAP[element.tag]
-
-        # Truncate to the appropriate level
-        del self.title_lines[level + 1 :]
-        del self.title_attrs[level + 1 :]
-        del self.title_source_tag[level + 1 :]
-
-        # Look for the nested elements of the debate
-
-        return dc.astuple(self)
+        self.title_lines = []
+        self.enclosing = []
 
 
 @dc.dataclass
@@ -892,8 +944,7 @@ class ProceduralUnit:
 
     """
 
-    sequence_no: int
-    sitting_id: int
+    unit_id: int
     debate_id: int
 
     date: dt.date
@@ -913,7 +964,6 @@ class TextAtom:
     """
 
     sequence_no: int
-    sitting_id: int
     debate_id: int
 
     text: str
@@ -934,14 +984,117 @@ class TextAtom:
 
 
 class RowExtractor:
-    # These are the set of tags we want to handle as top level units. Other tags might
-    # be processed, but only in the context of handling these.
-    HANDLE_TAGS = {"sgml": {"debate", "debate.sub1", "debate.sub2", "sso"}}
 
-    def __init__(self, transcript_markup_type, elements):
+    NEEDS_TITLE = {
+        "answers.to.questions",
+        "debate",
+        "debate.sub1",
+        "debate.sub2",
+        "petition.group",
+        "petition.grp",
+        "qts",
+        "question.block",
+        "qwn",
+        "rdi",
+        "sso",
+        "subdeabte.1",
+        "subdebate",
+        "subdebate.1",
+        "subdebate.2",
+        "subdebate.3",
+        "subdebate.4",
+    }
+
+    # If a title is enclosed by these it isn't a procedural title.
+    IGNORE_ENCLOSED_TITLES = {
+        "ayes",
+        # These shouldn't be ignored - they're used to generate long titles
+        # about the passage of related groups of legislation...
+        # "cognate",
+        # "cognateinfo",
+        "division",
+        "division.data",
+        "noes",
+        "pairs",
+        "table",
+    }
+
+    SKIP = {'error'} # Don't do anything with error messages...
+
+    def __init__(self, transcript_key, transcript_markup_type, elements):
         """Extract rows of data from the given linear stream of elements."""
+        self.transcript_key = transcript_key
         self.transcript_markup_type = transcript_markup_type
         self.elements = elements
+
+        self.title_rows = []
+        self.current_title = Title()
+
+        next_processing = 0
+
+        while next_processing < len(elements):
+
+            element = elements[next_processing]
+
+            next_processing += 1
+
+            if element.tag in self.NEEDS_TITLE:
+                self.handle_business_title(element)
+
+            # TODO: keep track of what we're skipping over by doing this.
+            if element.tag in self.SKIP:
+                next_processing = element.enclosed_sequence_no
+
+    # Hmmmmm, could i have some triggers that activate on closing for things like
+    # the .xscript tags? A little lambda that triggers based on a sequence_no being
+    # reached?
+
+    # def process_trigger(self, sequence_no):
+    #     pass
+
+    # def handle_chamber_xscript(self, element):
+    #     pass
+
+
+    def handle_business_title(self, element):
+        """Find the (nested) title for this section of the proceedings."""
+        sequence_no = element.sequence_no
+
+        # First update to close out or reset any previous title lines:
+        while (
+            self.current_title.enclosing
+            and sequence_no >= self.current_title.enclosing[-1].enclosed_sequence_no
+        ):
+            self.current_title.pop_closing()
+
+        found_titles = []
+
+        next_idx = sequence_no + 1
+        final_idx = element.enclosed_sequence_no
+
+        while next_idx < final_idx:
+            next_elem = self.elements[next_idx]
+
+            # Note there may be more than one title for a relevant section...
+            if next_elem.tag == "title":
+                title_text = "".join(frag for _, frag in sorted(next_elem.data.items()))
+                found_titles.append(title_text)
+                next_idx += 1
+
+            elif next_elem.tag in self.IGNORE_ENCLOSED_TITLES | self.NEEDS_TITLE:
+                next_idx = next_elem.enclosed_sequence_no
+
+            else:
+                next_idx += 1
+
+        # Only generate a new title if we actually found one here - sometimes the transcripts
+        # might be missing this info.
+        if found_titles:
+            new_title_line = " ".join(found_titles)
+
+            # Update the current title with this information.
+            title_row = self.current_title.add_title(new_title_line, element)
+            self.title_rows.append(title_row)
 
 
 def extract_transcript_rows(
@@ -962,13 +1115,63 @@ def extract_transcript_rows(
 
     assert not parser.open_elements
 
-    extractor = RowExtractor(transcript_markup_type, parser.elements)
+    extracted = RowExtractor(transcript_key, transcript_markup_type, parser.elements)
 
-    # breakpoint()
+    return extracted
 
 
-def insert_transcript_rows():
-    """Insert the transcript rows into the given database."""
+class RowInserter:
+    def __init__(self, db):
+        """Handles inserting rows into the database, including generating keys."""
+        self.db = db
+
+        self.current_sitting_id = 0
+        self.current_title_id = 0
+
+    def __call__(self, extracted):
+        """Insert rows extracted into the database."""
+
+        self.db.execute(
+            "INSERT into sitting(sitting_id, url) values (?, ?)",
+            (self.current_sitting_id, extracted.transcript_key),
+        )
+
+        new_titles = len(extracted.title_rows)
+
+        self.db.executemany(
+            """
+            INSERT into title(title_id, sitting_id, full_title)
+                values(?, ?, ?)
+            """,
+            (
+                (
+                    self.current_title_id + title["title_id"],
+                    self.current_sitting_id,
+                    title["full_title"],
+                )
+                for title in extracted.title_rows
+            ),
+        )
+
+        self.db.executemany(
+            """
+            INSERT into title_line(title_id, sitting_id, level, line)
+                values(?, ?, ?, ?)
+            """,
+            (
+                (
+                    self.current_title_id + title["title_id"],
+                    self.current_sitting_id,
+                    level,
+                    line,
+                )
+                for title in extracted.title_rows
+                for level, line in enumerate(title["title_lines"])
+            ),
+        )
+
+        self.current_sitting_id += 1
+        self.current_title_id += new_titles
 
 
 # The set of known bad transcripts - these are also cases that need further
@@ -988,6 +1191,8 @@ def initialise_database(db: sqlite3.Connection, transcript_rapid_version):
             DROP table if exists paragraph;
             DROP table if exists sitting;
             DROP table if exists debate;
+            DROP table if exists title;
+            DROP table if exists title_line;
             DROP table if exists rapid_meta;
 
             create table sitting
@@ -1007,6 +1212,20 @@ def initialise_database(db: sqlite3.Connection, transcript_rapid_version):
                debate_no  integer,
                title,
                unique (sitting_id, debate_no)
+            );
+
+            create table title(
+                title_id integer primary key,
+                sitting_id integer references sitting,
+                full_title text
+            );
+
+            create table title_line(
+                title_id,
+                sitting_id,
+                level int,
+                line text,
+                primary key (title_id, level)
             );
 
             create table paragraph
@@ -1087,22 +1306,21 @@ def run_transcript_processing(db: sqlite3.Connection, transcripts, debug_pool=Fa
         # The debug pool uses a single thread pool, so that you can use PDB etc and drop
         # into error states easily. If you use a process pool it's much harder to do
         # that interactively.
+        max_tasks = 20
         pool = cf.ThreadPoolExecutor(1)
     else:
+        max_tasks = 500
         pool = cf.ProcessPoolExecutor()
 
     processed = 0
+    insert = RowInserter(db)
 
     def insert_completed(completed_futures):
-
         nonlocal processed
 
-        # Temporary, pending actual inserts.
-        time.sleep(1)
-
         for task in completed_futures:
-            result = task.result()
-            insert_transcript_rows()
+            extracted = task.result()
+            insert(extracted)
             processed += 1
 
         print("Processed: ", processed, end="\r")
@@ -1118,7 +1336,7 @@ def run_transcript_processing(db: sqlite3.Connection, transcripts, debug_pool=Fa
 
             tasks_in_flight.add(pool.submit(extract_transcript_rows, *row))
 
-            if len(tasks_in_flight) > 500:
+            if len(tasks_in_flight) > max_tasks:
                 completed, tasks_in_flight = cf.wait(
                     tasks_in_flight, return_when=cf.FIRST_COMPLETED
                 )
@@ -1148,7 +1366,7 @@ def process_transcripts(
     processed_db_fn: str | Path,
     skip_format: str | None = None,
     sample_rate: int = 1,
-    debug_pool=True,
+    debug_pool=False,
 ) -> None:
     transcript_db = sqlite3.connect(transcript_db_fn, isolation_level=None)
     processed_db = sqlite3.connect(processed_db_fn, isolation_level=None)
