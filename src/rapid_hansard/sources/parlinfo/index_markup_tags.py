@@ -47,6 +47,7 @@ class StartEndTagParser(HTMLParser):
         self.end_tag_counts = collections.Counter()
         self.tag_attribute_counts = collections.Counter()
         self.implicit_tag_violations = collections.Counter()
+        self.tag_nesting = collections.Counter()
 
         self.open_tags = []
 
@@ -59,6 +60,12 @@ class StartEndTagParser(HTMLParser):
         }
 
     def handle_starttag(self, tag, attrs):
+
+        depth = len(self.open_tags)
+
+        for i, open_tag in enumerate(self.open_tags):
+            self.tag_nesting[(open_tag, tag, depth - i)] += 1
+
         self.open_tags.append(tag)
 
         self.start_tag_counts[tag] += 1
@@ -110,11 +117,12 @@ def count_transcript_tags(transcript_key, transcript_markup_type, transcript_str
         parser.tag_total_counts,
         parser.tag_attribute_counts,
         parser.implicit_tag_violations,
+        parser.tag_nesting,
     )
 
 
 def insert_tag_attribute_counts(db, transcript_key, transcript_markup_type, tag_attributes):
-    """Insert extracted tag counts into the DB."""
+    """Insert extracted tag+attribute counts into the DB."""
 
     db.executemany(
         """
@@ -144,7 +152,7 @@ def insert_tag_counts(db, transcript_key, transcript_markup_type, tags):
 def insert_implicit_tag_violation_counts(
     db, transcript_key, transcript_markup_type, implicit_tag_violations
 ):
-    """Insert extracted tag counts into the DB."""
+    """Insert counts of tag combinations where implicit tag closure happens."""
 
     db.executemany(
         """
@@ -153,6 +161,22 @@ def insert_implicit_tag_violation_counts(
         (
             (transcript_key, transcript_markup_type, open_tag, close_tag, count)
             for (open_tag, close_tag), count in implicit_tag_violations.items()
+        ),
+    )
+
+
+def insert_tag_nesting_counts(
+    db, transcript_key, transcript_markup_type, tag_nesting
+):
+    """Insert extracted tag counts into the DB."""
+
+    db.executemany(
+        """
+        INSERT into tag_nesting values (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            (transcript_key, transcript_markup_type, open_tag, tag, relative_depth, count)
+            for (open_tag, tag, relative_depth), count in tag_nesting.items()
         ),
     )
 
@@ -188,6 +212,7 @@ def count_all_transcript_tags(
         DROP table if exists transcript_tag_attribute;
         DROP table if exists transcript_toc;
         DROP table if exists implicit_tag_violation;
+        DROP table if exists tag_nesting;
 
         CREATE table transcript_tag(
             url,
@@ -217,6 +242,16 @@ def count_all_transcript_tags(
             primary key (url, open_tag, close_tag)
         );
 
+        CREATE table tag_nesting(
+            url,
+            transcript_markup_type,
+            open_tag,
+            tag,
+            relative_depth,
+            count,
+            primary key (url, open_tag, tag, relative_depth)
+        );
+
         CREATE table transcript_toc(
             url primary key,
             toc_item_count,
@@ -244,7 +279,7 @@ def count_all_transcript_tags(
     for i, (url, transcript_markup_type, html, transcript) in enumerate(to_process):
         print(f"Processing transcript {i}", end="\r")
 
-        _, _, tags, tag_attributes, implicit_tag_violations = count_transcript_tags(
+        _, _, tags, tag_attributes, implicit_tag_violations, tag_nesting = count_transcript_tags(
             url, transcript_markup_type, transcript
         )
 
@@ -253,5 +288,6 @@ def count_all_transcript_tags(
         insert_implicit_tag_violation_counts(
             processed_db, url, transcript_markup_type, implicit_tag_violations
         )
+        insert_tag_nesting_counts(processed_db, url, transcript_markup_type, tag_nesting)
 
     processed_db.execute("commit")
